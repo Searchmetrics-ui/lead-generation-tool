@@ -1,0 +1,192 @@
+// SignalScout — Phase 2 PostgreSQL Schema (Prisma)
+// Run `npx prisma generate && npx prisma db push` after setting DATABASE_URL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  SCALE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+}
+
+enum Platform {
+  REDDIT
+  X
+}
+
+enum LeadStatus {
+  NEW
+  REVIEWED
+  OUTREACH_READY
+  CONTACTED
+  CONVERTED
+  ARCHIVED
+}
+
+enum SessionStatus {
+  PROVISIONING
+  BROWSING
+  EXTRACTING
+  COMPLETED
+  FAILED
+}
+
+enum JobFrequency {
+  HOURLY_6
+  DAILY
+  WEEKLY
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String?
+  passwordHash  String?
+  image         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  workspaces    Workspace[]
+  subscription  Subscription?
+}
+
+model Workspace {
+  id            String         @id @default(cuid())
+  name          String
+  ownerId       String
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  campaigns     Campaign[]
+  usageEvents   UsageEvent[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tier                 PlanTier           @default(FREE)
+  status               SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  monthlyLeadLimit     Int                @default(50)
+  monthlySessionLimit  Int                @default(5)
+  leadsUsedThisMonth   Int                @default(0)
+  sessionsUsedMonth    Int                @default(0)
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model Campaign {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  websiteUrl       String
+  productName      String
+  productSummary   String
+  valueProposition String
+  targetAudiences  String[]
+  searchQueries    String[]
+  painPoints       PainPoint[]
+  leads            Lead[]
+  cloudSessions    CloudSession[]
+  scheduledJobs    ScheduledJob[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model PainPoint {
+  id          String   @id @default(cuid())
+  campaignId  String
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  severity    String   // HIGH | MEDIUM | LOW
+  keywords    String[]
+}
+
+model CloudSession {
+  id             String        @id @default(cuid())
+  campaignId     String
+  campaign       Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  provider       String        @default("browserbase")
+  externalId     String?
+  region         String        @default("us-east-1")
+  status         SessionStatus @default(PROVISIONING)
+  platforms      Platform[]
+  pagesScanned   Int           @default(0)
+  signalsFound   Int           @default(0)
+  proxyType      String        @default("residential-isolated")
+  logs           Json?
+  startedAt      DateTime      @default(now())
+  completedAt    DateTime?
+}
+
+model Lead {
+  id              String          @id @default(cuid())
+  campaignId      String
+  campaign        Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  platform        Platform
+  authorHandle    String
+  authorName      String?
+  sourceTitle     String?
+  sourceContent   String
+  sourceUrl       String
+  subredditOrTag  String?
+  score           Int             // 0 - 100
+  intentScore     Int
+  painMatchScore  Int
+  urgencyScore    Int
+  scoreReason     String
+  matchedPain     String
+  status          LeadStatus      @default(NEW)
+  outreachDrafts  OutreachDraft[]
+  discoveredAt    DateTime        @default(now())
+}
+
+model OutreachDraft {
+  id         String   @id @default(cuid())
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  tone       String   @default("consultative")
+  subject    String?
+  body       String
+  createdAt  DateTime @default(now())
+}
+
+model ScheduledJob {
+  id          String       @id @default(cuid())
+  campaignId  String
+  campaign    Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name        String
+  frequency   JobFrequency @default(DAILY)
+  platforms   Platform[]
+  enabled     Boolean      @default(true)
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  createdAt   DateTime     @default(now())
+}
+
+model UsageEvent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  eventType   String    // ANALYZE | CLOUD_SESSION | LEAD_DISCOVERED | OUTREACH_DRAFT
+  units       Int       @default(1)
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+}
